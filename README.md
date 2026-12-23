@@ -5,6 +5,20 @@
 > 主代理可直接在模型选择器选用 CodeBuddy 模型，通用 `subagent` 工具也可委派 CodeBuddy 子代理。
 > 完全遵循 dsh 官方扩展机制，零源码改动。
 
+### 与上游的差异
+
+本仓库是 [`flg1217/dsh-subagent-codebuddy`](https://github.com/flg1217/dsh-subagent-codebuddy) 的 fork，
+已合并上游 `master`。在 upstream 之上，本仓库多出以下内容：
+
+| 类别 | 内容 |
+|---|---|
+| **联网搜索开关** | 设置页新增「联网搜索(WebSearch)」开关（配置项 `enableWebSearch`，默认关）。开启后 CodeBuddy 内置的 `WebSearch` 进入 `--tools` 白名单，由 CLI 在自己的进程内直连其服务端执行；同时把 dsh 的 `web_search` 从工具桥隐藏——两个等价搜索并存时模型会随机选，选到 dsh 那个就消耗另一套 key/额度 |
+| **按调用方隐藏 dsh 工具** | `excludeDshMcpTools`：可按调用方指定不从工具桥暴露的 dsh 工具，上面的搜索开关即基于它实现 |
+| **压缩修复** | 镜像压缩不得遮蔽 system head（此前是会话「改完东西就打不开」的原因）；修正 checkpoint 的 replace 区间字段名（此前每次镜像压缩都留下一个未闭合事务） |
+| **工具结果修复** | 工具结果改按消息层取块，修复 MCP 与 delegate 通道的工具结果恒为 `(no output)` |
+| **共享 MCP 插件** | 工具桥的 MCP 通道抽成共享包 `@flg1217/dsh-mcp`（源码在本仓库 `dsh-mcp/`），供 codebuddy / agy 两个桥复用 |
+| **依赖声明** | `@deepseek-ai/*` 对齐 `^0.3.0-rc.1`（上游为 `^0.3.0-rc.4`） |
+
 ## 一、这是什么
 
 `codebuddy` 是一位**完整的模型供应商**：
@@ -250,16 +264,26 @@ codebuddy 会话播报一次 `已接管 <sessionId> 的 dsh 压缩`；镜像成�
 ## 四、参与开发
 
 ```bash
-pnpm install        # 安装 typescript + vitest（PowerShell）
-pnpm build          # tsc 编译 → lib/（产物随仓库提交，免构建安装）
-pnpm test           # vitest 单元测试
-pnpm typecheck      # tsc --noEmit
+pnpm install                              # 安装 typescript + vitest
+export DSH_HOME=<dsh 安装目录>/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai
+node scripts/dsh-paths.mjs                # 生成 .dsh-paths.json（不入库）
+pnpm build                                # tsc 编译 → lib/（产物随仓库提交，免构建安装）
+pnpm test                                 # vitest 单元测试
+pnpm typecheck                            # tsc --noEmit
 ```
 
-> **本仓库的 `pnpm install` 只在开发机上可用**：`package.json` 的 `devDependencies` 用了
-> `link:<绝对路径>` 形式指向 dsh 源码树（本地联调需要）。
-> 换机器前需把它们改成正常的版本号（如 `>=0.1.3-alpha.2`）或 `workspace:*`。
+> **类型检查、测试与构建需要先设置 `DSH_HOME`**：插件的 `@deepseek-ai/*` 依赖在运行时由
+> dsh 宿主提供，仓库不安装它们（`pnpm-workspace.yaml` 里 `autoInstallPeers: false`）。
+> 开发验证时直接复用宿主那一份：`DSH_HOME` 指向 dsh 安装目录下
+> `…/@deepseek-ai/dsh/node_modules/@deepseek-ai` 这一层（其下直接是 `dsh-tools`、`dsh-llm` 等
+> 各包目录），`scripts/dsh-paths.mjs` 据此生成路径映射。该路径取决于 dsh 的安装方式；
+> 指错时脚本会直接报错并指出在 `DSH_HOME` 下找不到哪个包，按提示换到正确的一层即可。
+> `DSH_HOME` 应指向**正在运行的**那份 dsh，验证结果才与真实运行环境一致。
+>
 > 仅**使用**插件（不构建）的人不受影响——运行时 `lib/` 只依赖相对路径与 peerDependencies。
+>
+> `package.json` 里 `@flg1217/dsh-mcp` 用的是相对路径 `link:../dsh-mcp`，因此安装依赖须用
+> pnpm（npm 不识别 `link:`）。
 
 ### 分发与发布
 
