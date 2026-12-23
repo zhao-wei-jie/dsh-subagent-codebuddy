@@ -16,11 +16,11 @@ describe('settings:Config schema 解析', () => {
     expect(Config({ bridgeMode: 'mcp' }).bridgeMode.get()).toBe('mcp')
   })
 
-  it('缺省 → schema 默认(mcp / codebuddy / deepseek-v4-flash / 自动放行)', () => {
+  it('缺省 → schema 默认(mcp / codebuddy / deepseek-v4.1-flash / 自动放行)', () => {
     const config = Config({})
     expect(config.bridgeMode.get()).toBe('mcp')
     expect(config.command.get()).toBe('codebuddy')
-    expect(config.model.get()).toBe('deepseek-v4-flash')
+    expect(config.model.get()).toBe('deepseek-v4.1-flash')
     expect(config.permissionMode.get()).toBe('bypassPermissions')
     expect(config.registerSubagentTools.get()).toBe(false)
   })

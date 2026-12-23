@@ -29,6 +29,7 @@ import { registerCodebuddyModelsTool } from './models.js'
 import { registerCodebuddySettings, resolveSpawnableCommand } from './settings.js'
 import type { EffectiveCodebuddySettings } from './settings.js'
 import { registerCodebuddyModelsRoute } from './models-route.js'
+import { createModelCapabilityIndex } from './model-capabilities.js'
 import { excludeDshMcpTools, registerDshMcpServer } from '@flg1217/dsh-mcp'
 import { sweepStaleMcpConfigs } from './mcp-config.js'
 import { installModelSwitchToolGuide } from './tool-guide.js'
@@ -66,7 +67,7 @@ export interface CodebuddyConfigInput {
 export interface Config {
   /** 可执行文件,默认 `codebuddy`。 */
   command: Volatile<string>
-  /** 默认 CodeBuddy 模型 ID,默认 `deepseek-v4-flash`。 */
+  /** 默认 CodeBuddy 模型 ID,默认 `deepseek-v4.1-flash`。 */
   model: Volatile<string>
   /** 传给 `--permission-mode` 的权限模式,默认 `bypassPermissions`(自动放行)。 */
   permissionMode: Volatile<string>
@@ -134,7 +135,7 @@ export interface Config {
 export const Config: z<CodebuddyConfigInput, Config> = z.object({
   command: z.string().default('codebuddy')
     .description('codebuddy 可执行文件命令(默认 codebuddy)').volatile(),
-  model: z.string().default('deepseek-v4-flash')
+  model: z.string().default('deepseek-v4.1-flash')
     .description('子代理使用的默认模型(委派时可传 model 参数覆盖)').volatile(),
   permissionMode: z.string().default('bypassPermissions')
     .description('--permission-mode:子代理工具调用自动放行').volatile(),
@@ -200,7 +201,7 @@ export function apply(ctx: Context, config: Config): void {
   const filled = (value: string): string | undefined => value.trim().length > 0 ? value : undefined
   const settingsOf = (): EffectiveCodebuddySettings => ({
     command: filled(config.command.get()) ?? 'codebuddy',
-    model: filled(config.model.get()) ?? 'deepseek-v4-flash',
+    model: filled(config.model.get()) ?? 'deepseek-v4.1-flash',
     permissionMode: filled(config.permissionMode.get()) ?? 'bypassPermissions',
     registerSubagentTools: config.registerSubagentTools.get(),
     bridgeMode: config.bridgeMode.get(),
@@ -209,9 +210,13 @@ export function apply(ctx: Context, config: Config): void {
   const eff = settingsOf()
   const resolved = resolveSpawnableCommand(eff.command)
 
+  // 模型图片能力索引(读 CLI 的 models.json):适配器声明 inputModalities、
+  // 目录条目文案、设置卡模型列表共用同一份,避免多处各读一次。
+  const capabilities = createModelCapabilityIndex()
+
   // 设置面板的模型列表路由:插件卡槽位拿不到会话级 remote,发现只能自建
   // (围栏与 /api 网关行为一致,见 models-route.ts 模块头)。
-  ctx.effect(() => registerCodebuddyModelsRoute(ctx, () => settingsOf().command))
+  ctx.effect(() => registerCodebuddyModelsRoute(ctx, () => settingsOf().command, capabilities))
 
   // LLM provider 路由:主代理选择与子代理委派的推理都走 CodeBuddy。
   // /compact 转发与 adapter 共用同一会话映射(acpId → dsh 会话)。
@@ -226,6 +231,7 @@ export function apply(ctx: Context, config: Config): void {
     // 放行的 CLI 内置工具(设置页开关):thunk 现取,面板改动对下次 spawn 生效。
     nativeToolsOf,
     store: conversations,
+    capabilities,
     // 静默长工具硬顶(分钟 → 毫秒;0 = 关闭)。看门狗超顶时 cancel+强杀,走
     // stall 重试自动续跑——防止 CLI 卡死时进程泄漏、子会话回合悬空。
     // 尾巴窗口(秒/分钟 → 毫秒;0 = 关闭)见 Config.tailQuietSeconds。

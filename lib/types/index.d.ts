@@ -46,7 +46,7 @@ export interface CodebuddyConfigInput {
 export interface Config {
     /** 可执行文件,默认 `codebuddy`。 */
     command: Volatile<string>;
-    /** 默认 CodeBuddy 模型 ID,默认 `deepseek-v4-flash`。 */
+    /** 默认 CodeBuddy 模型 ID,默认 `deepseek-v4.1-flash`。 */
     model: Volatile<string>;
     /** 传给 `--permission-mode` 的权限模式,默认 `bypassPermissions`(自动放行)。 */
     permissionMode: Volatile<string>;

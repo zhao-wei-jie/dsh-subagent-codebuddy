@@ -15,36 +15,42 @@
 | **子代理 provider** | 通用 dsh `subagent` 工具可传 `provider: codebuddy` 委派（配合 `subagent-model-selection` 设置）；进程内 child agent、可并行、`send_message` 续聊 |
 | **模型目录** | adapter 实现 `listModels()`（带缓存、永不抛错），主选择器与 `list_subagent_models` 共用 |
 | **推理强度** | CLI `--effort` 档位（low / medium / high / xhigh / max / ultracode）暴露到 dsh 模型选择器；子代理可用 `reasoning_effort` 参数指定 |
-| **图片输入/读取** | 输入：图片块读字节后以 **ACP 原生 image 内容块**（base64）随 prompt 发送（`promptCapabilities.image`，不落盘）；读取：模型用 dsh 的 `read_image`，图片以 **MCP image 内容块**回到 CLI 侧模型、同时进 dsh 会话出图片卡片；历史种子与子代理转录里的图片经 CodeBuddy blob（内容寻址）双向原生转换，两侧均可预览 |
+| **图片输入/读取** | 输入：图片块读字节后以 **ACP 原生 image 内容块**（base64）随 prompt 发送（`promptCapabilities.image`，不落盘）；读取：**按模型模态分流**——多模态模型（CLI `models.json` 的 `supportsImages: true`）用 dsh 的 `read_image`，图片以 **MCP image 内容块**回到 CLI 侧模型、同时进 dsh 会话出图片卡片；仅文本/未登记模型用 `read_image_agy`（AGY 转述成文字）。历史种子与子代理转录里的图片经 CodeBuddy blob（内容寻址）双向原生转换，两侧均可预览 |
 | **子代理可视化** | codebuddy 轮里的 `Agent` 委派镜像为 **dsh 子会话**（`parentSession` 血缘 + `subagent/descriptor`），侧边栏可点开完整转录（消息/工具/思考/任务），运行中近实时跟随 |
 | **任务/todo** | 走 dsh 原生 `todo_write`（工具桥一等公民，主轮与子代理会话都复用 dsh 的 TodoPanel 渲染）；CLI 侧 `TaskCreate`/`TaskUpdate` 已随内置工具禁用，`todo-bridge` 保留作旧会话重放兼容 |
 | **工具桥（MCP / delegate）** | 把本会话可见的 dsh 工具暴露给 CodeBuddy，使它的文件/命令类能力走 dsh 管线（审批/沙箱/审计/后台面板）。默认 `mcp`：dsh 起 HTTP MCP server，工具以 `mcp__dsh__<名>` 一等公民呈现（完整 JSON Schema 强约束）；`delegate` 为旧通道（`dsh_<名>` 合成 DelegateTool），保留作回退 |
 | **opt-in 工具** | `subagent_codebuddy` + `list_codebuddy_models`（`registerSubagentTools: true` 开启；默认关闭，推荐通用工具） |
 | **压缩归属** | codebuddy 会话的压缩由 **CLI 负责**（dsh 的自动压缩被插件接管，不压镜像）；CLI 压完之后镜像成 dsh 的标准压缩卡，**零 token**（见 §三「压缩归属」） |
 
-**语义说明（主代理轮，重要）**：ACP CLI 自带 agent 循环，但它的**内置工具默认全部禁用**
-（spawn 传 `--tools ""`；delegate 模式只放行委托工具合成器 `DelegateTool`，见 §三「工具桥」）。
+**语义说明（主代理轮，重要）**：ACP CLI 自带 agent 循环，但它的**内置工具只放行 `Read`**
+（spawn 传 `--tools Read`——读图必需，见下；delegate 模式为 `DelegateTool,Read`，见 §三「工具桥」）。
 例外是设置页「联网搜索(WebSearch)」开关（配置项 `enableWebSearch`，默认关）：
-开启后该工具进入当前 `--tools` 白名单，由 CodeBuddy 在自己的进程内直连其服务端执行。
+开启后 `WebSearch` 也进入 `--tools` 白名单（变成 `Read,WebSearch`；delegate 模式为
+`DelegateTool,Read,WebSearch`），由 CodeBuddy 在自己的进程内直连其服务端执行。
 同时插件会通过 `excludeDshMcpTools(['web_search'])` 把 dsh 的 `web_search` 从桥工具面
 隐藏——两个等价搜索并存会让模型随机选，选到 dsh 那个就消耗另一套 key/额度。
 `web_fetch` 不隐藏（CLI 侧的 WebFetch 没放行，不构成竞争）。因此：
 
-- 模型的全部工具面 = dsh 侧工具（MCP 模式下是 `mcp__dsh__bash` / `mcp__dsh__edit`
-  / `mcp__dsh__read_image` …，delegate 模式下是 `dsh_bash` / `dsh_edit` …）。这些调用
+- 模型的工具面 = dsh 侧工具（MCP 模式下是 `mcp__dsh__bash` / `mcp__dsh__edit`
+  / `mcp__dsh__read_image` …，delegate 模式下是 `dsh_bash` / `dsh_edit` …）+ CLI 原生 `Read`。dsh 工具调用
   **在 dsh 侧执行，受 dsh 的沙箱与审批约束**，并进会话日志、审计与后台任务面板。
-- 读图片走 dsh 的 `read_image`：图片既作为图片进入 CLI 侧模型的上下文（MCP image 内容块），
-  也进 dsh 会话出图片卡片（`read_image` 是 dsh 原生工具名，UI 按名字渲染图片卡）。
+- 读图片走 **CLI 原生 `Read`**：CLI 的内置读图管线对任意模型适配（实测纯文本模型经
+  Read 读图也能看到图片内容），而 **MCP 工具结果里的图片会被 CLI 按模型能力过滤**
+  （`function_call_result` → `[Image content filtered - current model does not support
+  images]`）。dsh 的 `read_image` 仍可用（对支持图片的模型更直接：图片经 MCP image
+  内容块回传，与 CLI 原生读图落点相同）；`read_image_agy`（AGY 转述）作为兜底与用户
+  显式要求的选项保留。指路由尾注与 system 位下发。
+  模型目录（主选择器 / `list_subagent_models` / 设置卡「获取所有模型」）带 `· 支持图片输入` / `· 仅文本` 后缀。
 - 文本/思考/工具卡片仍以会话事件实时回传 dsh 界面。
 
-> 为什么全禁而不是白名单（2026-09-18）：CLI 原生工具要进 dsh 会话，必须在会话 scope 注册
+> 为什么几乎全禁而不是白名单（2026-09-18）：CLI 原生工具要进 dsh 会话，必须在会话 scope 注册
 > 「回放镜像」承接；镜像注册一旦丢失，该会话的原生调用就永久报 `unknown tool "cli_read"`
-> （偶发、不可复现）。全禁后这条路径不再被触发。
+> （偶发、不可复现）。全禁后这条路径不再被触发；`Read` 是固定例外（读图通道，见上）。
 > 个别放行（推荐）：设置页「联网搜索(WebSearch)」开关 → 配置项 `enableWebSearch: true`，
 > 由 `cliToolPolicyArgs(bridgeMode, nativeTools)` 拼装 `--tools`——`--tools` 是**全量白名单**，
-> 所以 delegate 模式下 `DelegateTool` 会自动补回；MCP 工具不经该判定，无需列出。
+> `Read` 与 delegate 模式下的 `DelegateTool` 会自动保留，放行项叠加在其后；MCP 工具不经该判定，无需列出。
 > 只适合只读工具：放行项在 CLI 进程内执行，**不经 dsh 审批/沙箱**，只留一条回放结果。
-> 逃生口（不推荐）：`extraArgs` 排在 `--tools` 之后，可用 `extraArgs: ['--tools', 'Read']`
+> 逃生口（不推荐）：`extraArgs` 排在 `--tools` 之后，可用 `extraArgs: ['--tools', 'default']`
 > 覆盖本策略——但它会连 `DelegateTool` 一起顶掉，且绕过本节的拼装逻辑。
 > 历史注记：更早的版本让 CLI 用自己的工具链、dsh 沙箱不参与——**安全模型以本节为准**。
 
@@ -125,7 +131,7 @@ node scripts/link-profile.mjs            # 默认装配进 web profile
 
 ```
 主代理轮:  会话模型选择器 → codebuddy/<id> → CodebuddyLlmAdapter
-              └─ spawn codebuddy --acp --tools "" [--mcp-config <会话专属配置>]
+              └─ spawn codebuddy --acp --tools Read [--mcp-config <会话专属配置>]
                    → initialize → session/new|load → session/prompt
                    └─ session/update(思考/文本/工具)→ 写入调用方已打开的 step
               └─ 工具调用回流:CLI 调 mcp__dsh__<名> ──HTTP JSON-RPC──▶ dsh MCP 端点
@@ -136,9 +142,10 @@ node scripts/link-profile.mjs            # 默认装配进 web profile
 
 ### 工具桥（MCP / delegate）
 
-CLI 内置工具默认全禁（`--tools ""`，见 §一「语义说明」），模型的能力默认全部由 dsh 提供。
-设置页开启「联网搜索(WebSearch)」后，`--tools` 变成 `WebSearch`（delegate 模式为
-`DelegateTool,WebSearch`）：该工具的调用由 CLI 就地执行，其余能力仍走 dsh。
+CLI 内置工具只放行 `Read`（`--tools Read`，读图通道，见 §一「语义说明」），其余全部禁用，
+模型的能力面 = dsh 工具 + 原生 Read。
+设置页开启「联网搜索(WebSearch)」后，`--tools` 变成 `Read,WebSearch`（delegate 模式为
+`DelegateTool,Read,WebSearch`）：该工具的调用由 CLI 就地执行，其余能力仍走 dsh。
 插件把**当前会话可见的 dsh 工具**暴露给 CLI，两条通道：
 
 | | `mcp`（默认） | `delegate`（回退） |

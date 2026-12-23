@@ -6,3 +6,6 @@ node_modules/
 
 # lockfile 会记录本地 link: 路径,不发布(用 git 发布,消费方不需要它)
 pnpm-lock.yaml
+
+# 由 scripts/dsh-paths.mjs 按 DSH_HOME 生成,含本机路径,不入库
+.dsh-paths.json

@@ -360,25 +360,29 @@ describe('adapter(ACP):取消与错误', () => {
     })
   })
 
-  it('spawn 工具策略:内置工具全禁(实测 ACP 下 --disallowedTools 无效)', () => {
-    // mcp 模式:空列表 = 禁用全部内置工具,工具面只剩 MCP 通道的 dsh 工具。
-    expect(cliToolPolicyArgs()).toEqual(['--tools', ''])
-    expect(cliToolPolicyArgs('mcp')).toEqual(['--tools', ''])
+  it('spawn 工具策略:内置工具全禁、Read 例外放行(实测 ACP 下 --disallowedTools 无效)', () => {
+    // mcp 模式:白名单只剩 Read(读图必需——CLI 内置读图管线对任意模型适配,
+    // 而 MCP 工具结果的图片会被 CLI 按模型能力过滤),其余内置工具全禁,
+    // 工具面主体是 MCP 通道的 dsh 工具。
+    expect(cliToolPolicyArgs()).toEqual(['--tools', 'Read'])
+    expect(cliToolPolicyArgs('mcp')).toEqual(['--tools', 'Read'])
     // delegate 模式:必须放行委托工具合成器(白名单会连它一起过滤,
-    // 漏掉它 = 全部 dsh_* 委托工具不可见)。
-    expect(cliToolPolicyArgs('delegate')).toEqual(['--tools', 'DelegateTool'])
+    // 漏掉它 = 全部 dsh_* 委托工具不可见);Read 同样放行。
+    expect(cliToolPolicyArgs('delegate')).toEqual(['--tools', 'DelegateTool,Read'])
   })
 
   it('cliNativeTools 放行:白名单累加、delegate 补 DelegateTool、去重去空', () => {
-    // --tools 是全量白名单:放行项即最终名单(mcp 模式 MCP 工具不经该判定)。
-    expect(cliToolPolicyArgs('mcp', ['WebSearch'])).toEqual(['--tools', 'WebSearch'])
-    expect(cliToolPolicyArgs('mcp', ['WebSearch', 'WebFetch'])).toEqual(['--tools', 'WebSearch,WebFetch'])
+    // --tools 是全量白名单:放行项叠加在恒放行的 Read 之上(mcp 模式 MCP 工具不经该判定)。
+    expect(cliToolPolicyArgs('mcp', ['WebSearch'])).toEqual(['--tools', 'Read,WebSearch'])
+    expect(cliToolPolicyArgs('mcp', ['WebSearch', 'WebFetch'])).toEqual(['--tools', 'Read,WebSearch,WebFetch'])
     // delegate 模式的 DelegateTool 不能丢:丢了全部 dsh_* 委托工具消失。
-    expect(cliToolPolicyArgs('delegate', ['WebSearch'])).toEqual(['--tools', 'DelegateTool,WebSearch'])
+    expect(cliToolPolicyArgs('delegate', ['WebSearch'])).toEqual(['--tools', 'DelegateTool,Read,WebSearch'])
     // 去重 + 去空白:非法值会让 CLI 直接抛 Invalid --tools value。
-    expect(cliToolPolicyArgs('mcp', [' WebSearch ', 'WebSearch', '  '])).toEqual(['--tools', 'WebSearch'])
-    // 空列表回落全禁策略(与未配置时逐字一致)。
-    expect(cliToolPolicyArgs('mcp', [])).toEqual(['--tools', ''])
+    expect(cliToolPolicyArgs('mcp', [' WebSearch ', 'WebSearch', '  '])).toEqual(['--tools', 'Read,WebSearch'])
+    // 空列表 = 未配置:与默认逐字一致(Read 仍恒放行)。
+    expect(cliToolPolicyArgs('mcp', [])).toEqual(['--tools', 'Read'])
+    // 设置页重复列出 Read 不应产生重复项。
+    expect(cliToolPolicyArgs('delegate', ['Read', 'WebSearch'])).toEqual(['--tools', 'DelegateTool,Read,WebSearch'])
   })
 })
 

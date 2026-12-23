@@ -59,8 +59,8 @@ describe('buildPrompt:文本序列化', () => {
   })
 })
 
-describe('buildPrompt:图片处理(ACP 原生内容块)', () => {
-  it('图片块转为 base64 内容块;prompt 里不含路径提示', async () => {
+describe('buildPrompt:图片处理(ACP 原生内容块 + 落盘 Read 通道)', () => {
+  it('图片块转为 base64 内容块,并落盘路径提示(Read 通道)', async () => {
     const { ctx, readImage } = makeCtx()
     const { prompt, images } = await buildPrompt(ctx as never, {
       messages: [{
@@ -72,7 +72,11 @@ describe('buildPrompt:图片处理(ACP 原生内容块)', () => {
       }],
     })
     expect(readImage).toHaveBeenCalledTimes(1)
-    expect(prompt).toBe('User: 看图')
+    expect(prompt).toContain('User: 看图')
+    // 落盘路径提示:CLI 对不支持图片的模型会过滤 ACP/工具结果图片,
+    // 模型按此路径用 Read 读图(CLI 原生 Read 不过滤)。
+    expect(prompt).toContain('[图片已保存到本地文件:')
+    expect(prompt).toContain('(用 Read 工具读取查看)]')
     expect(prompt).not.toContain('附带图片')
     expect(images).toEqual([{ data: Buffer.from([1, 2, 3, 4]).toString('base64'), mimeType: 'image/png' }])
   })
@@ -106,8 +110,34 @@ describe('buildPrompt:图片处理(ACP 原生内容块)', () => {
         source: { kind: 'user' },
       } as unknown as Message,
     ])
-    expect(prompt).toBe('新问题带图')
+    expect(prompt).toContain('新问题带图')
+    expect(prompt).toContain('[图片已保存到本地文件:')
     expect(images.length).toBe(1)
+  })
+
+  it('tool 结果消息里的图片(read_image 结果)被收集为内容块', async () => {
+    const { ctx, readImage } = makeCtx()
+    const { prompt, images } = await buildPrompt(ctx as never, {
+      messages: [
+        textMessage('user', '看这张图'),
+        {
+          role: 'assistant',
+          content: [{ type: 'tool-call', id: 'c1', name: 'read_image', arguments: '{}' }],
+        },
+        {
+          role: 'tool',
+          toolCallId: 'c1',
+          content: [
+            { type: 'text', text: '[图片: 1272x2800]' },
+            { type: 'image', attachment: { attachmentId: 'img-tool-1' } },
+          ],
+          source: { kind: 'tool', callId: 'c1' },
+        } as unknown as Message,
+      ],
+    })
+    expect(readImage).toHaveBeenCalledTimes(1)
+    expect(prompt).toContain('[图片: 1272x2800]')
+    expect(images).toEqual([{ data: Buffer.from([1, 2, 3, 4]).toString('base64'), mimeType: 'image/png' }])
   })
 })
 
@@ -403,17 +433,17 @@ describe('resumeReplayPrompt:补发完整性(tool-call / 压缩 / own 过滤)', 
 })
 
 describe('systemInstructionsText:工具路由说明', () => {
-  it('默认(未放行原生工具)说"全部禁用"', () => {
+  it('默认(未放行原生工具)只声明 Read 可用', () => {
     const text = systemInstructionsText('SYS', false, 'mcp')
-    expect(text).toContain('全部禁用')
+    // Read 是读图通道,恒放行;其余原生工具全禁。
+    expect(text).toContain('只有 Read 可用')
+    expect(text).not.toContain('已**全部禁用**')
     expect(text).toContain('mcp__dsh__bash')
-    // 未放行时不应出现放行措辞,否则模型会以为原生工具可用。
-    expect(text).not.toContain('只有')
   })
 
-  it('放行 WebSearch 后改写措辞:只声明它可用,其余仍禁用', () => {
-    const text = systemInstructionsText('SYS', false, 'mcp', ['WebSearch'])
-    expect(text).toContain('只有 WebSearch 可用')
+  it('放行 WebSearch 后改写措辞:Read 与它可用,其余仍禁用', () => {
+    const text = systemInstructionsText('SYS', false, 'mcp', 'native', ['WebSearch'])
+    expect(text).toContain('只有 Read、WebSearch 可用')
     expect(text).toContain('其余原生工具')
     expect(text).not.toContain('已**全部禁用**')
     // dsh 侧路由目标必须保留(否则模型失去工具名指引)。
@@ -421,13 +451,13 @@ describe('systemInstructionsText:工具路由说明', () => {
   })
 
   it('去重去空白;delegate 模式用 dsh_ 前缀', () => {
-    const text = systemInstructionsText('SYS', false, 'delegate', [' WebSearch ', 'WebSearch'])
-    expect(text).toContain('只有 WebSearch 可用')
+    const text = systemInstructionsText('SYS', false, 'delegate', 'native', [' WebSearch ', 'WebSearch'])
+    expect(text).toContain('只有 Read、WebSearch 可用')
     expect(text).toContain('dsh_pwsh')
   })
 
   it('updated 时仍带"以本版为准"抬头', () => {
-    const text = systemInstructionsText('SYS', true, 'mcp', ['WebSearch'])
+    const text = systemInstructionsText('SYS', true, 'mcp', 'native', ['WebSearch'])
     expect(text).toContain('以本版为准')
   })
 })

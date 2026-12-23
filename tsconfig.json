@@ -1,4 +1,7 @@
 {
+  // 继承 .dsh-paths.json(由 scripts/dsh-paths.mjs 根据 DSH_HOME 生成,不入库):
+  // 把 @deepseek-ai/* 指向 DSH 安装目录自带的包,类型检查与构建据此解析。
+  "extends": "./.dsh-paths.json",
   "compilerOptions": {
     "target": "ES2022",
     "module": "ESNext",

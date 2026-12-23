@@ -3,13 +3,15 @@
  * - 系统提示(可选)、对话消息按顺序拼接为文本;
  * - 图片块读字节后以 **ACP 原生 image 内容块**(base64)随 prompt 发送
  *   (`promptCapabilities.image` 实测支持,不再落盘走路径——避开 CodeBuddy
- *   Read 工具的 256KB 上限);
+ *   Read 工具的 256KB 上限);顶层图片与 **tool-result 内嵌图片**(read_image
+ *   等工具的结果)一并收集;
  * - 续聊补发(`resumeReplayPrompt`):从发送锚点切片,把切换模型期间缺失的
  *   轮次完整补上,同时跳过 CodeBuddy 自己产生的消息(其会话里已有)。
  * @module subagent-codebuddy/serialize
  */
 import type { Context } from '@deepseek-ai/cordis';
 import type { GenerateOptions, RequestMessage } from '@deepseek-ai/dsh-llm';
+import type { ImageReadGuidance } from './pump.js';
 /** 续跑兜底:仅当没有可补发内容时使用。 */
 export declare const CONTINUE_PROMPT = "\u7EE7\u7EED\u5B8C\u6210\u4E4B\u524D\u672A\u5B8C\u6210\u7684\u4EFB\u52A1,\u6301\u7EED\u63A8\u8FDB\u76F4\u5230\u4EFB\u52A1\u5B8C\u5168\u5B8C\u6210\u6216\u9047\u5230\u5FC5\u987B\u7528\u6237\u51B3\u7B56\u7684\u963B\u585E\u2014\u2014\u4E0D\u8981\u6BCF\u8F6E\u53EA\u505A\u4E00\u5C0F\u6B65\u5C31\u505C\u4E0B\u6C47\u62A5\u3002\u57FA\u4E8E\u5F53\u524D\u5DE5\u4F5C\u533A\u72B6\u6001\u7EE7\u7EED,\u4E0D\u8981\u91CD\u590D\u5DF2\u5B8C\u6210\u7684\u5DE5\u4F5C;\u5168\u90E8\u5B8C\u6210\u540E\u7ED9\u51FA\u6700\u7EC8\u7ED3\u679C\u62A5\u544A\u3002\u542F\u52A8 dev server \u7B49\u957F\u9A7B\u8FDB\u7A0B\u65F6\u5FC5\u987B\u7528 dsh_bash \u7684 run_in_background: true \u53C2\u6570\u540E\u53F0\u8FD0\u884C\u2014\u2014\u524D\u53F0\u8FD0\u884C\u6C38\u4E0D\u8FD4\u56DE\u4F1A\u5361\u6B7B\u6574\u4E2A\u4EFB\u52A1\u3002";
 /**
@@ -21,10 +23,12 @@ export declare const CONTINUE_PROMPT = "\u7EE7\u7EED\u5B8C\u6210\u4E4B\u524D\u67
  * @param system - system prompt 全文。
  * @param updated - 是否是对已发过版本的更新(内容变了才为 true)。
  * @param bridgeMode - 桥接模式(决定 dsh 侧工具命名前缀)。
+ * @param guidance - 读图引导(按当前模型是否支持图片输入分流)。
  * @param nativeTools - 已放行的 CLI 内置工具名(与 spawn 的 --tools 保持一致;
  *   两者不一致会让模型拿到互相矛盾的指令)。
+ * @returns 可直接作为 prompt 前缀的文本块。
  */
-export declare function systemInstructionsText(system: string, updated?: boolean, bridgeMode?: 'mcp' | 'delegate', nativeTools?: readonly string[]): string;
+export declare function systemInstructionsText(system: string, updated?: boolean, bridgeMode?: 'mcp' | 'delegate', guidance?: ImageReadGuidance, nativeTools?: readonly string[]): string;
 /** 序列化结果:prompt 文本 + ACP 原生图片内容块(base64)。 */
 export interface SerializedPrompt {
     prompt: string;

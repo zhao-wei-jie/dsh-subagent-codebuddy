@@ -158,20 +158,20 @@ export function registerSubagentTool(ctx: Context, options: SubagentToolOptions)
         const started = await ctx.subagents.startActivation({
           provider,
           label: args.description,
-          request,
+          ...request,
           signal: exec.signal,
           delivery: 'parent',
         })
         return { kind: 'continuable' as const, subagentId: started.childId }
       }
-      const started = await ctx.subagents.startActivation({
+      const activation = await ctx.subagents.startActivation({
         provider,
         label: args.description,
-        request,
+        ...request,
         signal: exec.signal,
         delivery: 'caller',
       })
-      return await settleForeground(started)
+      return await settleForeground(activation)
     },
   }))
   const disposeSection = ctx.systemPrompt.section({
